@@ -1,0 +1,54 @@
+name: Test
+on:
+  push:
+  pull_request:
+jobs:
+  mock:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: flow
+        uses: ./
+        with:
+          working-directory: example
+          files: smoke.arazzo.yaml
+          mock: true
+          inputs: |
+            limit=3
+          artifact-name: flow-results-${{ matrix.os }}
+      - name: Check the outputs
+        shell: bash
+        env:
+          RESULT: ${{ steps.flow.outputs.result }}
+          REPORT: ${{ steps.flow.outputs.report }}
+          HTML: ${{ steps.flow.outputs.html }}
+        run: |
+          test "$RESULT" = passed
+          test -s "$REPORT"
+          test -s "$HTML"
+          node -e 'const r = require(process.argv[1]); if (r.results.tests[0].parameters.limit !== 3) process.exit(1)' "$REPORT"
+
+  failing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: flow
+        uses: ./
+        continue-on-error: true
+        with:
+          working-directory: example
+          files: smoke.arazzo.yaml
+          mock: true
+          workflow: no-such-workflow
+          upload: false
+      - name: A failing run fails the step and says why
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.flow.outcome }}
+          RESULT: ${{ steps.flow.outputs.result }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$RESULT" != passed

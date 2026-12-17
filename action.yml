@@ -1,0 +1,116 @@
+name: RapiFlow
+description: Run Arazzo workflows as API tests with RapiFlow (rapidoc flow run), and keep the report, JUnit XML, HAR file and HTML page.
+author: RapiDoc
+branding:
+  icon: git-pull-request
+  color: orange
+
+inputs:
+  files:
+    description: Arazzo files to run, separated by spaces or new lines. Empty runs the workflows of the portal config (rapidoc.config.yaml) in working-directory.
+    required: false
+    default: ""
+  workflow:
+    description: Only these workflow ids, separated by commas or new lines.
+    required: false
+    default: ""
+  skip:
+    description: Every workflow except these ids, separated by commas or new lines.
+    required: false
+    default: ""
+  inputs:
+    description: Workflow inputs, one key=value per line, or a JSON object.
+    required: false
+    default: ""
+  server:
+    description: Where each source description's API is, one source=url per line.
+    required: false
+    default: ""
+  mock:
+    description: "true runs every source without a server against RapiMock, started from its spec (no API needed)."
+    required: false
+    default: "false"
+  output-dir:
+    description: Folder for report.json, junit.xml, run.har and report.html.
+    required: false
+    default: flow-results
+  args:
+    description: More options for rapidoc flow run, as on the command line (for example --severity SCHEMA_CHECK=warn --coverage).
+    required: false
+    default: ""
+  working-directory:
+    description: Folder to run in.
+    required: false
+    default: "."
+  cli-version:
+    description: The @rapidoc/cli version or range to run (and of @rapidoc/mock with mock).
+    required: false
+    default: "^1.1.0"
+  node-version:
+    description: Node.js version to set up; empty uses the runner's.
+    required: false
+    default: "22"
+  upload:
+    description: "true uploads the output folder as an artifact, also when workflows fail."
+    required: false
+    default: "true"
+  artifact-name:
+    description: Name of the uploaded artifact.
+    required: false
+    default: flow-results
+
+outputs:
+  result:
+    description: passed, failed (a workflow failed) or error (something could not run).
+    value: ${{ steps.run.outputs.result }}
+  exit-code:
+    description: The exit code of rapidoc flow run (0 passed, 1 failed, 2 wrong options, 3 could not run).
+    value: ${{ steps.run.outputs.exit-code }}
+  report:
+    description: Path of report.json (CTRF).
+    value: ${{ steps.run.outputs.report }}
+  html:
+    description: Path of report.html.
+    value: ${{ steps.run.outputs.html }}
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.node-version != ''
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    # Inputs reach the script as environment variables, never written into it: the CLI reads its
+    # RAPIDOC_FLOW_* variables itself, and the rest are read from the environment here
+    - id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        FLOW_FILES: ${{ inputs.files }}
+        FLOW_ARGS: ${{ inputs.args }}
+        FLOW_CLI_VERSION: ${{ inputs.cli-version }}
+        FLOW_MOCK: ${{ inputs.mock }}
+        FLOW_WORKFLOW: ${{ inputs.workflow }}
+        FLOW_SKIP: ${{ inputs.skip }}
+        FLOW_INPUTS: ${{ inputs.inputs }}
+        FLOW_SERVER: ${{ inputs.server }}
+        RAPIDOC_FLOW_OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: "${GITHUB_ACTION_PATH}/run.sh"
+
+    - if: always() && inputs.upload == 'true' && steps.run.outputs.exit-code != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.run.outputs.dir }}
+        if-no-files-found: ignore
+
+    - if: always() && steps.run.outputs.exit-code != '' && steps.run.outputs.exit-code != '0'
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.run.outputs.exit-code }}
+        RESULT: ${{ steps.run.outputs.result }}
+        ARTIFACT: ${{ inputs.artifact-name }}
+      run: |
+        echo "rapidoc flow run: ${RESULT} (exit code ${EXIT_CODE}); the report is in the ${ARTIFACT} artifact"
+        exit "${EXIT_CODE}"
